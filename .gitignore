@@ -1,4 +1,9 @@
 node_modules
 dist
+.local-node/
 .DS_Store
 triple-projector-control/
+outputs/
+scripts/
+unity_hex_grid/
+unity_hex_grid_project/
