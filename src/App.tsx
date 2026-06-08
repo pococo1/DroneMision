@@ -1,4 +1,4 @@
-import { type FormEvent, type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, useCallback, useMemo, useState } from "react";
 import { BuildingDetailModal } from "./components/BuildingDetailModal/BuildingDetailModal";
 import { MapEditor } from "./components/MapEditor/MapEditor";
 import { MissionSummary } from "./components/MissionSummary/MissionSummary";
@@ -34,40 +34,8 @@ const initialBuilding: BuildingParameters = {
   gimbalPitch: -35,
 };
 
-type LayoutSettings = {
-  sidebarWidth: number;
-  workspaceHeight: number;
-};
-
-const layoutStorageKey = "drone-photogrammetry-layout-v1";
-
-function getDefaultLayout(): LayoutSettings {
-  if (typeof window === "undefined") {
-    return { sidebarWidth: 380, workspaceHeight: 660 };
-  }
-
-  return {
-    sidebarWidth: 380,
-    workspaceHeight: Math.max(window.innerHeight - 270, 660),
-  };
-}
-
-function loadLayoutSettings(): LayoutSettings {
-  if (typeof window === "undefined") return getDefaultLayout();
-
-  try {
-    const stored = window.localStorage.getItem(layoutStorageKey);
-    if (!stored) return getDefaultLayout();
-    const parsed = JSON.parse(stored) as Partial<LayoutSettings>;
-
-    return {
-      sidebarWidth: Math.min(Math.max(Number(parsed.sidebarWidth) || 380, 300), 760),
-      workspaceHeight: Math.min(Math.max(Number(parsed.workspaceHeight) || getDefaultLayout().workspaceHeight, 460), 1200),
-    };
-  } catch {
-    return getDefaultLayout();
-  }
-}
+const baseSidebarWidth = 300;
+const baseWorkspaceHeight = 743;
 
 function getFootprintCenter(footprint: Coordinate[]): Coordinate | null {
   if (footprint.length === 0) return null;
@@ -117,19 +85,6 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState("");
   const [searchTarget, setSearchTarget] = useState<Coordinate | null>(null);
   const [searchStatus, setSearchStatus] = useState("");
-  const [layoutMode, setLayoutMode] = useState(false);
-  const [layoutSettings, setLayoutSettings] = useState<LayoutSettings>(() => loadLayoutSettings());
-  const layoutDragRef = useRef<
-    | {
-        pointerId: number;
-        kind: "sidebar" | "workspace";
-        startX: number;
-        startY: number;
-        startSidebarWidth: number;
-        startWorkspaceHeight: number;
-      }
-    | null
-  >(null);
 
   const selectedCamera = dronePresets.find((camera) => camera.id === selectedCameraId) ?? dronePresets[0];
   const cameraCalculation = useMemo(
@@ -142,10 +97,6 @@ export default function App() {
       ? `${Math.min(building.minAltitude, building.maxAltitude)}-${Math.max(building.minAltitude, building.maxAltitude)} m`
       : `${terrain.altitude} m`;
   const overlapLabel = mode === "building" ? "Fachada" : `${terrain.frontOverlap}% / ${terrain.sideOverlap}%`;
-
-  useEffect(() => {
-    window.localStorage.setItem(layoutStorageKey, JSON.stringify(layoutSettings));
-  }, [layoutSettings]);
 
   function generateMission() {
     if (mode === "terrain") setWaypoints(generateTerrainGrid(polygon, terrain));
@@ -316,71 +267,13 @@ export default function App() {
     }
   }
 
-  function startLayoutDrag(kind: "sidebar" | "workspace", event: PointerEvent<HTMLButtonElement>) {
-    if (!layoutMode) return;
-
-    layoutDragRef.current = {
-      pointerId: event.pointerId,
-      kind,
-      startX: event.clientX,
-      startY: event.clientY,
-      startSidebarWidth: layoutSettings.sidebarWidth,
-      startWorkspaceHeight: layoutSettings.workspaceHeight,
-    };
-    event.currentTarget.setPointerCapture(event.pointerId);
-  }
-
-  function dragLayout(event: PointerEvent<HTMLButtonElement>) {
-    const drag = layoutDragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-
-    if (drag.kind === "sidebar") {
-      setLayoutSettings((currentLayout) => ({
-        ...currentLayout,
-        sidebarWidth: Math.min(Math.max(drag.startSidebarWidth - (event.clientX - drag.startX), 300), 760),
-      }));
-      return;
-    }
-
-    setLayoutSettings((currentLayout) => ({
-      ...currentLayout,
-      workspaceHeight: Math.min(Math.max(drag.startWorkspaceHeight + (event.clientY - drag.startY), 460), Math.max(window.innerHeight - 120, 540)),
-    }));
-  }
-
-  function stopLayoutDrag(event: PointerEvent<HTMLButtonElement>) {
-    if (layoutDragRef.current?.pointerId === event.pointerId) {
-      layoutDragRef.current = null;
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-  }
-
-  function resetLayout() {
-    const nextLayout = getDefaultLayout();
-    setLayoutSettings(nextLayout);
-    window.localStorage.setItem(layoutStorageKey, JSON.stringify(nextLayout));
-  }
-
   return (
-    <main className={`app-shell ${layoutMode ? "is-layout-mode" : ""}`}>
-      <div className="layout-toolbar">
-        <button className={layoutMode ? "" : "secondary"} type="button" onClick={() => setLayoutMode((currentValue) => !currentValue)}>
-          Layout
-        </button>
-        {layoutMode && (
-          <>
-            <span>{layoutSettings.workspaceHeight.toFixed(0)} px alto / {layoutSettings.sidebarWidth.toFixed(0)} px panel</span>
-            <button className="secondary" type="button" onClick={resetLayout}>
-              Reset
-            </button>
-          </>
-        )}
-      </div>
+    <main className="app-shell">
       <section
         className="workspace"
         style={{
-          gridTemplateColumns: `minmax(0, 1fr) ${layoutSettings.sidebarWidth}px`,
-          height: `${layoutSettings.workspaceHeight}px`,
+          gridTemplateColumns: `minmax(0, 1fr) ${baseSidebarWidth}px`,
+          height: `${baseWorkspaceHeight}px`,
         }}
       >
         <div className="map-panel">
@@ -453,16 +346,6 @@ export default function App() {
             overlapLabel={overlapLabel}
           />
         </div>
-        <button
-          aria-label="Ajustar ancho panel"
-          className="layout-resizer layout-resizer-vertical"
-          style={{ right: `${layoutSettings.sidebarWidth + 8}px` }}
-          type="button"
-          onPointerDown={(event) => startLayoutDrag("sidebar", event)}
-          onPointerMove={dragLayout}
-          onPointerUp={stopLayoutDrag}
-          onPointerCancel={stopLayoutDrag}
-        />
         <Sidebar
           mode={mode}
           terrain={terrain}
@@ -490,15 +373,6 @@ export default function App() {
           onExport={exportMission}
         />
       </section>
-      <button
-        aria-label="Ajustar alto workspace"
-        className="layout-resizer layout-resizer-horizontal"
-        type="button"
-        onPointerDown={(event) => startLayoutDrag("workspace", event)}
-        onPointerMove={dragLayout}
-        onPointerUp={stopLayoutDrag}
-        onPointerCancel={stopLayoutDrag}
-      />
       <BuildingDetailModal
         open={buildingDetailOpen}
         footprint={selectedBuildingFootprint}
