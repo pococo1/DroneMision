@@ -45,7 +45,7 @@ function makeProjection(footprint: Coordinate[]) {
     project(point: Coordinate, altitude = 0) {
       return new THREE.Vector3(
         (point.longitude - center.longitude) * metersPerLongitude * scale,
-        altitude,
+        altitude * scale,
         (point.latitude - center.latitude) * metersPerLatitude * scale,
       );
     },
@@ -451,22 +451,27 @@ export function BuildingOrbitViewer({
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.target.set(0, Math.max(buildingHeight * 0.45, 4), 0);
 
     scene.add(new THREE.AmbientLight(0xffffff, 0.72));
     const keyLight = new THREE.DirectionalLight(0xffffff, 1.5);
     keyLight.position.set(20, 45, 26);
     scene.add(keyLight);
 
-    const groundSize = Math.max(50, building.distanceToBuilding * 4);
+    const projection = makeProjection(footprint);
+    const verticalScale = projection.scale;
+    const displayBuildingHeight = Math.max(buildingHeight * verticalScale, 2);
+    const displayLevelAltitudes = levelAltitudes.map((altitude) => altitude * verticalScale);
+    const displayRoofAltitude = roofAltitude * verticalScale;
+    const displaySafetyDistance = building.distanceToBuilding * projection.scale;
+    controls.target.set(0, Math.max(displayBuildingHeight * 0.45, 4), 0);
+
+    const groundSize = Math.max(50, displaySafetyDistance * 4);
     const grid = new THREE.GridHelper(groundSize, 18, 0xd6e0de, 0xe7eeec);
     scene.add(grid);
-
-    const projection = makeProjection(footprint);
     const shapePoints = projection.points.map((point) => new THREE.Vector2(point.x, -point.y));
     if (signedArea(shapePoints) > 0) shapePoints.reverse();
     const shape = new THREE.Shape(shapePoints);
-    const geometry = new THREE.ExtrudeGeometry(shape, { depth: Math.max(buildingHeight, 2), bevelEnabled: false });
+    const geometry = new THREE.ExtrudeGeometry(shape, { depth: displayBuildingHeight, bevelEnabled: false });
     geometry.rotateX(-Math.PI / 2);
     const buildingMesh = new THREE.Mesh(
       geometry,
@@ -488,16 +493,16 @@ export function BuildingOrbitViewer({
     scene.add(edges);
 
     const box = new THREE.Box3().setFromObject(buildingMesh);
-    const width = Math.max((box.max.x - box.min.x) / 2 + building.distanceToBuilding * projection.scale, 6);
-    const depth = Math.max((box.max.z - box.min.z) / 2 + building.distanceToBuilding * projection.scale, 6);
+    const width = Math.max((box.max.x - box.min.x) / 2 + displaySafetyDistance, 6);
+    const depth = Math.max((box.max.z - box.min.z) / 2 + displaySafetyDistance, 6);
     const clearance = makeFootprintLoop(projection.points, 0.18, building.distanceToBuilding, projection.scale, 0x1b7f79, true);
     scene.add(clearance);
 
     if (previewWaypoints.length === 0) {
-      levelAltitudes.forEach((altitude) => {
+      displayLevelAltitudes.forEach((altitude) => {
         scene.add(makeFootprintLoop(projection.points, altitude, building.distanceToBuilding, projection.scale, 0xf26d3d));
       });
-      scene.add(makeFootprintLoop(projection.points, roofAltitude, 0, projection.scale, 0x2f6fba, true));
+      scene.add(makeFootprintLoop(projection.points, displayRoofAltitude, 0, projection.scale, 0x2f6fba, true));
     }
 
     const previewRoute = makePreviewRoute(previewWaypoints, projection.project);
@@ -508,19 +513,19 @@ export function BuildingOrbitViewer({
       const position = projection.project(waypoint, waypoint.altitude);
       if (index % markerStep === 0 || index === previewWaypoints.length - 1) scene.add(makeWaypointMarker(position));
       if (waypoint.action === "photo" && (index % frustumStep === 0 || index === previewWaypoints.length - 1)) {
-        scene.add(makeCameraFrustum(waypoint, position, Math.max(building.distanceToBuilding * projection.scale, 6), cameraPreset));
+        scene.add(makeCameraFrustum(waypoint, position, Math.max(displaySafetyDistance, 6), cameraPreset));
       }
     });
     if (previewWaypoints.length > 0) {
-      scene.add(makeCoverageHeatmap(projection.points, buildingHeight, previewWaypoints, projection.project, cameraPreset));
+      scene.add(makeCoverageHeatmap(projection.points, displayBuildingHeight, previewWaypoints, projection.project, cameraPreset));
     }
     const droneMarker = makeDroneMarker();
     scene.add(droneMarker);
     let activeFrustum: THREE.Group | null = null;
     let activeFrustumIndex = -1;
-    const activeFrustumDistance = Math.max(building.distanceToBuilding * projection.scale, 6);
+    const activeFrustumDistance = Math.max(displaySafetyDistance, 6);
 
-    const maxAltitude = Math.max(roofAltitude, buildingHeight + 6, 20);
+    const maxAltitude = Math.max(displayRoofAltitude, displayBuildingHeight + 6, 20);
     camera.position.set(width * 1.8, maxAltitude * 0.9, depth * 2.1);
     controls.update();
 
@@ -567,12 +572,18 @@ export function BuildingOrbitViewer({
     animate();
 
     return () => {
-      window.cancelAnimationFrame(frameId);
-      resizeObserver.disconnect();
-      controls.dispose();
-      renderer.dispose();
-      geometry.dispose();
-      host.removeChild(renderer.domElement);
+      try {
+        window.cancelAnimationFrame(frameId);
+        resizeObserver.disconnect();
+        controls.dispose();
+        renderer.dispose();
+        geometry.dispose();
+        if (renderer.domElement.parentNode === host) {
+          host.removeChild(renderer.domElement);
+        }
+      } catch (error) {
+        console.warn("No se pudo desmontar el visor 3D limpiamente", error);
+      }
     };
   }, [building, buildingHeight, cameraPreset, footprint, levelAltitudes, previewWaypoints, roofAltitude]);
 

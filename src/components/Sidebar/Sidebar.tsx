@@ -14,6 +14,8 @@ type SidebarProps = {
   onUndoDrawingPoint: () => void;
   onClearDrawing: () => void;
   canUndoDrawingPoint: boolean;
+  canOpenTerrainDetail: boolean;
+  onOpenTerrainDetail: () => void;
   canOpenBuildingDetail: boolean;
   onOpenBuildingDetail: () => void;
   onExport: (format: "json" | "csv" | "geojson" | "kml") => void;
@@ -39,6 +41,8 @@ export function Sidebar({
   onUndoDrawingPoint,
   onClearDrawing,
   canUndoDrawingPoint,
+  canOpenTerrainDetail,
+  onOpenTerrainDetail,
   canOpenBuildingDetail,
   onOpenBuildingDetail,
   onExport,
@@ -50,6 +54,10 @@ export function Sidebar({
   function updateBuilding(field: keyof BuildingParameters, value: number) {
     onBuildingChange({ ...building, [field]: value });
   }
+
+  const canOpenDetail = mode === "terrain" ? canOpenTerrainDetail : mode === "building" ? canOpenBuildingDetail : false;
+  const detailLabel = mode === "terrain" ? "Detalle terreno" : "Detalle edificio";
+  const openDetail = mode === "terrain" ? onOpenTerrainDetail : onOpenBuildingDetail;
 
   return (
     <aside className="sidebar">
@@ -211,12 +219,12 @@ export function Sidebar({
         <div className="generate-row">
           <button type="button" onClick={onGenerate}>Generar mision</button>
           <button
-            aria-label="Detalle edificio"
+            aria-label={detailLabel}
             className="icon-button secondary"
             type="button"
-            onClick={onOpenBuildingDetail}
-            disabled={!canOpenBuildingDetail}
-            title="Detalle edificio"
+            onClick={openDetail}
+            disabled={!canOpenDetail}
+            title={detailLabel}
           >
             ⋮
           </button>

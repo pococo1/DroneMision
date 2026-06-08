@@ -47,6 +47,31 @@ export type CameraCalculation = {
   lineSpacingM: number;
 };
 
+export type TerrainCoverageCell = {
+  id: string;
+  center: Coordinate;
+  polygon: Coordinate[];
+  hits: number;
+  level: 0 | 1 | 2 | 3 | 4;
+  areaM2: number;
+};
+
+export type TerrainCoverageSummary = {
+  totalAreaM2: number;
+  coveredAreaM2: number;
+  sufficientAreaM2: number;
+  insufficientAreaM2: number;
+  coveredPercent: number;
+  sufficientPercent: number;
+  averageHits: number;
+  cellCount: number;
+};
+
+export type TerrainCoverageAnalysis = {
+  cells: TerrainCoverageCell[];
+  summary: TerrainCoverageSummary;
+};
+
 export type TerrainParameters = {
   altitude: number;
   speed: number;
@@ -93,6 +118,7 @@ export type MissionPlan = {
   building: BuildingParameters;
   camera: CameraPreset;
   cameraCalculation: CameraCalculation;
+  terrainCoverage?: TerrainCoverageAnalysis;
   waypoints: Waypoint[];
   summary: MissionSummaryStats;
 };

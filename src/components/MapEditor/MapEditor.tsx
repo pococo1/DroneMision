@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { CircleMarker, MapContainer, Polyline, Polygon, TileLayer, Tooltip, useMap, useMapEvents } from "react-leaflet";
 import { MapLibre3DMap } from "./MapLibre3DMap";
-import type { BuildingSelection, Coordinate, MapViewport, MissionMode, Waypoint } from "../../types/mission";
+import type { BuildingSelection, Coordinate, MapViewport, MissionMode, TerrainCoverageAnalysis, TerrainCoverageCell, Waypoint } from "../../types/mission";
 import "leaflet/dist/leaflet.css";
 
 type MapEditorProps = {
@@ -12,6 +12,7 @@ type MapEditorProps = {
   selectedBuildingFootprint: Coordinate[];
   selectedBuildingHeight: number;
   waypoints: Waypoint[];
+  terrainCoverage: TerrainCoverageAnalysis;
   searchTarget: Coordinate | null;
   viewport: MapViewport;
   drawingEnabled: boolean;
@@ -21,6 +22,14 @@ type MapEditorProps = {
   onSelectedBuildingChange: (selection: BuildingSelection) => void;
   onBuildingSelectionMiss: () => void;
   onViewportChange: (viewport: MapViewport) => void;
+};
+
+const heatColors: Record<TerrainCoverageCell["level"], string> = {
+  0: "#ef4444",
+  1: "#f97316",
+  2: "#facc15",
+  3: "#84cc16",
+  4: "#22c55e",
 };
 
 function FitMapToMission({
@@ -121,6 +130,7 @@ export function MapEditor({
   selectedBuildingFootprint,
   selectedBuildingHeight,
   waypoints,
+  terrainCoverage,
   searchTarget,
   viewport,
   drawingEnabled,
@@ -135,70 +145,88 @@ export function MapEditor({
 
   if (mapView === "3d") {
     return (
-      <MapLibre3DMap
-        mode={mode}
-        polygon={polygon}
-        facadeLine={facadeLine}
-        selectedBuildingFootprint={selectedBuildingFootprint}
-        selectedBuildingHeight={selectedBuildingHeight}
-        waypoints={waypoints}
-        searchTarget={searchTarget}
-        viewport={viewport}
-        drawingEnabled={drawingEnabled}
-        buildingSelectionEnabled={buildingSelectionEnabled}
-        onPolygonChange={onPolygonChange}
-        onFacadeLineChange={onFacadeLineChange}
-        onSelectedBuildingChange={onSelectedBuildingChange}
-        onBuildingSelectionMiss={onBuildingSelectionMiss}
-        onViewportChange={onViewportChange}
-      />
+      <div className="map-editor-frame">
+        <MapLibre3DMap
+          mode={mode}
+          polygon={polygon}
+          facadeLine={facadeLine}
+          selectedBuildingFootprint={selectedBuildingFootprint}
+          selectedBuildingHeight={selectedBuildingHeight}
+          waypoints={waypoints}
+          terrainCoverage={terrainCoverage}
+          searchTarget={searchTarget}
+          viewport={viewport}
+          drawingEnabled={drawingEnabled}
+          buildingSelectionEnabled={buildingSelectionEnabled}
+          onPolygonChange={onPolygonChange}
+          onFacadeLineChange={onFacadeLineChange}
+          onSelectedBuildingChange={onSelectedBuildingChange}
+          onBuildingSelectionMiss={onBuildingSelectionMiss}
+          onViewportChange={onViewportChange}
+        />
+      </div>
     );
   }
 
   return (
-    <MapContainer
-      className={`map-canvas ${drawingEnabled ? "is-drawing" : "is-exploring"}`}
-      center={[viewport.center.latitude, viewport.center.longitude]}
-      zoom={viewport.zoom}
-      scrollWheelZoom
-    >
-      <TileLayer
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-      />
-      <LeafletViewportSync viewport={viewport} onViewportChange={onViewportChange} />
-      <LeafletDrawingCursorSync drawingEnabled={drawingEnabled} />
-      <PolygonDrawing
-        mode={mode}
-        drawingEnabled={drawingEnabled}
-        polygon={polygon}
-        facadeLine={facadeLine}
-        onPolygonChange={onPolygonChange}
-        onFacadeLineChange={onFacadeLineChange}
-      />
-      <FitMapToMission
-        polygon={polygon}
-        facadeLine={facadeLine}
-        waypoints={waypoints}
-        searchTarget={searchTarget}
-        onViewportChange={onViewportChange}
-      />
-      {polygon.length > 1 && (
-        <Polyline positions={polygon.map((point) => [point.latitude, point.longitude])} pathOptions={{ color: "#1b7f79", dashArray: "6 6" }} />
-      )}
-      {polygon.length > 2 && <Polygon positions={polygon.map((point) => [point.latitude, point.longitude])} pathOptions={{ color: "#1b7f79" }} />}
-      {facadeLine.length > 1 && (
-        <Polyline
-          positions={facadeLine.map((point) => [point.latitude, point.longitude])}
-          pathOptions={{ color: "#2f6fba", dashArray: "8 6", weight: 4 }}
+    <div className="map-editor-frame">
+      <MapContainer
+        className={`map-canvas ${drawingEnabled ? "is-drawing" : "is-exploring"}`}
+        center={[viewport.center.latitude, viewport.center.longitude]}
+        zoom={viewport.zoom}
+        scrollWheelZoom
+      >
+        <TileLayer
+          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
-      )}
-      {route.length > 1 && <Polyline positions={route} pathOptions={{ color: "#f26d3d", weight: 3 }} />}
-      {waypoints.map((waypoint) => (
-        <CircleMarker key={waypoint.id} center={[waypoint.latitude, waypoint.longitude]} pathOptions={{ color: "#f26d3d" }} radius={5}>
-          <Tooltip>{waypoint.id}</Tooltip>
-        </CircleMarker>
-      ))}
-    </MapContainer>
+        <LeafletViewportSync viewport={viewport} onViewportChange={onViewportChange} />
+        <LeafletDrawingCursorSync drawingEnabled={drawingEnabled} />
+        <PolygonDrawing
+          mode={mode}
+          drawingEnabled={drawingEnabled}
+          polygon={polygon}
+          facadeLine={facadeLine}
+          onPolygonChange={onPolygonChange}
+          onFacadeLineChange={onFacadeLineChange}
+        />
+        <FitMapToMission
+          polygon={polygon}
+          facadeLine={facadeLine}
+          waypoints={waypoints}
+          searchTarget={searchTarget}
+          onViewportChange={onViewportChange}
+        />
+        {polygon.length > 1 && (
+          <Polyline positions={polygon.map((point) => [point.latitude, point.longitude])} pathOptions={{ color: "#1b7f79", dashArray: "6 6" }} />
+        )}
+        {polygon.length > 2 && <Polygon positions={polygon.map((point) => [point.latitude, point.longitude])} pathOptions={{ color: "#1b7f79" }} />}
+        {facadeLine.length > 1 && (
+          <Polyline
+            positions={facadeLine.map((point) => [point.latitude, point.longitude])}
+            pathOptions={{ color: "#2f6fba", dashArray: "8 6", weight: 4 }}
+          />
+        )}
+        {terrainCoverage.cells.map((cell) => (
+          <Polygon
+            key={cell.id}
+            positions={cell.polygon.map((point) => [point.latitude, point.longitude])}
+            pathOptions={{
+              color: heatColors[cell.level],
+              fillColor: heatColors[cell.level],
+              fillOpacity: 0.3,
+              opacity: 0.18,
+              weight: 1,
+            }}
+          />
+        ))}
+        {route.length > 1 && <Polyline positions={route} pathOptions={{ color: "#f26d3d", weight: 3 }} />}
+        {waypoints.map((waypoint) => (
+          <CircleMarker key={waypoint.id} center={[waypoint.latitude, waypoint.longitude]} pathOptions={{ color: "#f26d3d" }} radius={5}>
+            <Tooltip>{waypoint.id}</Tooltip>
+          </CircleMarker>
+        ))}
+      </MapContainer>
+    </div>
   );
 }

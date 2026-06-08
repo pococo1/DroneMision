@@ -6,6 +6,47 @@ const toLngLat = (point: Coordinate): [number, number] => [point.longitude, poin
 const toCoordinate = (point: [number, number]): Coordinate => ({ longitude: point[0], latitude: point[1] });
 const normalizeHeading = (heading: number) => (heading + 360) % 360;
 const maxOrbitTurns = 24;
+const maxLinearSamples = 600;
+const maxPerimeterSamples = 420;
+const maxRoofSamples = 1200;
+const maxMissionWaypoints = 3000;
+
+function createLineDistances(lengthKm: number, spacingKm: number, maxSamples: number, closed = false) {
+  if (lengthKm <= 0) return [];
+
+  const safeSpacingKm = Math.max(spacingKm, 0.001);
+  const rawSampleCount = closed ? Math.max(3, Math.floor(lengthKm / safeSpacingKm)) : Math.floor(lengthKm / safeSpacingKm) + 1;
+  const sampleCount = Math.min(maxSamples, rawSampleCount);
+
+  if (closed) {
+    return Array.from({ length: sampleCount }, (_, index) => (index / sampleCount) * lengthKm);
+  }
+
+  const distancesKm = Array.from({ length: sampleCount }, (_, index) => {
+    if (sampleCount === 1) return 0;
+    return (index / (sampleCount - 1)) * lengthKm;
+  });
+  const lastDistanceKm = distancesKm[distancesKm.length - 1] ?? 0;
+
+  if (sampleCount < maxSamples && lengthKm - lastDistanceKm > safeSpacingKm * 0.25) {
+    distancesKm.push(lengthKm);
+  } else if (distancesKm.length > 0) {
+    distancesKm[distancesKm.length - 1] = lengthKm;
+  }
+
+  return distancesKm;
+}
+
+function sampleCoordinates<T>(items: T[], maxItems: number) {
+  if (items.length <= maxItems) return items;
+
+  const step = Math.ceil(items.length / maxItems);
+  const sampled = items.filter((_, index) => index % step === 0);
+  const lastItem = items[items.length - 1];
+  if (lastItem && sampled[sampled.length - 1] !== lastItem) sampled.push(lastItem);
+
+  return sampled.slice(0, maxItems);
+}
 
 function getBuildingTurnPlan(params: BuildingParameters) {
   const totalTurns = Math.min(maxOrbitTurns, Math.max(1, Math.round(params.orbitTurns)));
@@ -40,18 +81,10 @@ export function generateFacadeWaypoints(line: Coordinate[], params: BuildingPara
   const offsetLine = turf.transformTranslate(facadeLine, offsetDistanceKm, viewingSideBearing, { units: "kilometers" });
   const offsetLengthKm = turf.length(offsetLine, { units: "kilometers" });
   const horizontalSpacingKm = Math.max(params.horizontalPhotoSpacing, 1) / 1000;
-  const sampleCount = Math.floor(offsetLengthKm / horizontalSpacingKm);
-  const sampleDistancesKm = Array.from({ length: sampleCount + 1 }, (_, index) => index * horizontalSpacingKm);
-  const lastDistanceKm = sampleDistancesKm[sampleDistancesKm.length - 1] ?? 0;
+  const sampleDistancesKm = createLineDistances(offsetLengthKm, horizontalSpacingKm, maxLinearSamples);
   const waypoints: Waypoint[] = [];
 
   if (offsetLengthKm <= 0) return [];
-
-  if (offsetLengthKm - lastDistanceKm > horizontalSpacingKm * 0.25) {
-    sampleDistancesKm.push(offsetLengthKm);
-  } else if (sampleDistancesKm.length > 0) {
-    sampleDistancesKm[sampleDistancesKm.length - 1] = offsetLengthKm;
-  }
 
   createAltitudeLevels(params).forEach((altitude, levelIndex) => {
     const orderedDistances = levelIndex % 2 === 0 ? sampleDistancesKm : [...sampleDistancesKm].reverse();
@@ -89,15 +122,7 @@ function sampleLineWaypoints(
   if (lineLengthKm <= 0) return;
 
   const spacingKm = Math.max(params.horizontalPhotoSpacing, 1) / 1000;
-  const sampleCount = Math.floor(lineLengthKm / spacingKm);
-  const distancesKm = Array.from({ length: sampleCount + 1 }, (_, index) => index * spacingKm);
-  const lastDistanceKm = distancesKm[distancesKm.length - 1] ?? 0;
-
-  if (lineLengthKm - lastDistanceKm > spacingKm * 0.25) {
-    distancesKm.push(lineLengthKm);
-  } else if (distancesKm.length > 0) {
-    distancesKm[distancesKm.length - 1] = lineLengthKm;
-  }
+  const distancesKm = createLineDistances(lineLengthKm, spacingKm, maxLinearSamples);
 
   distancesKm.forEach((distanceKm) => {
     const sampledPoint = turf.along(line, distanceKm, { units: "kilometers" }).geometry.coordinates as [number, number];
@@ -168,8 +193,7 @@ function sampleClosedPerimeter(
   if (perimeterLengthKm <= 0) return;
 
   const spacingKm = Math.max(params.horizontalPhotoSpacing, 1) / 1000;
-  const sampleCount = Math.max(3, Math.floor(perimeterLengthKm / spacingKm));
-  const distancesKm = Array.from({ length: sampleCount }, (_, index) => (index / sampleCount) * perimeterLengthKm);
+  const distancesKm = createLineDistances(perimeterLengthKm, spacingKm, maxPerimeterSamples, true);
   const orderedDistances = reverse ? distancesKm.reverse() : distancesKm;
 
   orderedDistances.forEach((distanceKm) => {
@@ -258,9 +282,20 @@ export function generateBuildingInspectionWaypoints(footprint: Coordinate[], par
 
   const roofWaypoints: Waypoint[] = [];
   const bbox = turf.bbox(footprintPolygon);
-  const spacingKm = Math.max(params.roofPhotoSpacing, 1) / 1000;
+  const [minLongitude, minLatitude, maxLongitude, maxLatitude] = bbox;
+  const widthKm = turf.distance([minLongitude, minLatitude], [maxLongitude, minLatitude], { units: "kilometers" });
+  const heightKm = turf.distance([minLongitude, minLatitude], [minLongitude, maxLatitude], { units: "kilometers" });
+  const requestedSpacingKm = Math.max(params.roofPhotoSpacing, 1) / 1000;
+  const estimatedCells = Math.max(1, (widthKm / requestedSpacingKm) * (heightKm / requestedSpacingKm));
+  const spacingKm =
+    estimatedCells > maxRoofSamples
+      ? Math.max(requestedSpacingKm, Math.sqrt(Math.max(widthKm * heightKm, 0.000001) / maxRoofSamples))
+      : requestedSpacingKm;
   const grid = turf.pointGrid(bbox, spacingKm, { units: "kilometers", mask: footprintPolygon });
-  const roofPoints = grid.features.map((feature) => toCoordinate(feature.geometry.coordinates as [number, number]));
+  const roofPoints = sampleCoordinates(
+    grid.features.map((feature) => toCoordinate(feature.geometry.coordinates as [number, number])),
+    maxRoofSamples,
+  );
   const sortedRoofPoints = roofPoints.sort((a, b) => (a.latitude === b.latitude ? a.longitude - b.longitude : a.latitude - b.latitude));
 
   sortedRoofPoints.forEach((coordinate) => {
@@ -277,7 +312,7 @@ export function generateBuildingInspectionWaypoints(footprint: Coordinate[], par
     });
   });
 
-  const combinedWaypoints = [...facadeWaypoints, ...transitionWaypoints, ...roofWaypoints].map((waypoint, index) => ({
+  const combinedWaypoints = sampleCoordinates([...facadeWaypoints, ...transitionWaypoints, ...roofWaypoints], maxMissionWaypoints).map((waypoint, index) => ({
     ...waypoint,
     id: `WP-${String(index + 1).padStart(3, "0")}`,
   }));

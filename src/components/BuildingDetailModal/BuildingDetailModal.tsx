@@ -140,8 +140,6 @@ export function BuildingDetailModal({ open, footprint, buildingHeight, building,
     return () => window.cancelAnimationFrame(frameId);
   }, [open, previewWaypoints.length, simulationPlaying, simulationSpeed]);
 
-  if (!open) return null;
-
   const footprintLabel = footprint.length > 0 ? `${footprint.length} vertices` : "Sin huella";
   const activeWaypointNumber =
     previewWaypoints.length > 0 ? Math.min(previewWaypoints.length, Math.max(1, Math.round(simulationProgress * (previewWaypoints.length - 1)) + 1)) : 0;
@@ -176,8 +174,30 @@ export function BuildingDetailModal({ open, footprint, buildingHeight, building,
     }
   }
 
+  function closeSafely() {
+    try {
+      setSimulationPlaying(false);
+      setPreviewWaypoints([]);
+      onClose();
+    } catch (error) {
+      console.error("No se pudo cerrar el editor fino", error);
+      onClose();
+    }
+  }
+
+  function saveSafely() {
+    try {
+      setSimulationPlaying(false);
+      setPreviewWaypoints([]);
+      onSave(normalizedDraft);
+    } catch (error) {
+      console.error("No se pudo guardar el editor fino", error);
+      onClose();
+    }
+  }
+
   return (
-    <div className="modal-backdrop" role="presentation">
+    <div className="modal-backdrop" role="presentation" hidden={!open}>
       <section
         aria-modal="true"
         className="building-detail-modal"
@@ -195,7 +215,7 @@ export function BuildingDetailModal({ open, footprint, buildingHeight, building,
             <span>Detalle edificio</span>
             <h2>Editor fino de mision</h2>
           </div>
-          <button aria-label="Cerrar detalle edificio" className="icon-button secondary" type="button" onClick={onClose}>
+          <button aria-label="Cerrar detalle edificio" className="icon-button secondary" type="button" onClick={closeSafely}>
             x
           </button>
         </header>
@@ -212,16 +232,18 @@ export function BuildingDetailModal({ open, footprint, buildingHeight, building,
               <span><i className="heat-lime" />2-3</span>
               <span><i className="heat-green" />4+</span>
             </div>
-            <BuildingOrbitViewer
-              footprint={footprint}
-              buildingHeight={buildingHeight}
-              building={normalizedDraft}
-              cameraPreset={cameraPreset}
-              levelAltitudes={levelAltitudes}
-              roofAltitude={roofAltitude}
-              previewWaypoints={previewWaypoints}
-              simulationProgress={simulationProgress}
-            />
+            {open && (
+              <BuildingOrbitViewer
+                footprint={footprint}
+                buildingHeight={buildingHeight}
+                building={normalizedDraft}
+                cameraPreset={cameraPreset}
+                levelAltitudes={levelAltitudes}
+                roofAltitude={roofAltitude}
+                previewWaypoints={previewWaypoints}
+                simulationProgress={simulationProgress}
+              />
+            )}
           </div>
 
           <div className="detail-panel">
@@ -441,7 +463,7 @@ export function BuildingDetailModal({ open, footprint, buildingHeight, building,
               <button className="secondary" type="button" onClick={() => setPreviewWaypoints(onPreviewMission(normalizedDraft))}>
                 Recalcular ahora
               </button>
-              <button type="button" onClick={() => onSave(normalizedDraft)}>
+              <button type="button" onClick={saveSafely}>
                 Guardar y volver
               </button>
             </div>

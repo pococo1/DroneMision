@@ -1,12 +1,15 @@
-import { type FormEvent, useCallback, useMemo, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { BuildingDetailModal } from "./components/BuildingDetailModal/BuildingDetailModal";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { MapEditor } from "./components/MapEditor/MapEditor";
 import { MissionSummary } from "./components/MissionSummary/MissionSummary";
 import { Sidebar } from "./components/Sidebar/Sidebar";
+import { TerrainDetailModal } from "./components/TerrainDetailModal/TerrainDetailModal";
 import { calculateCameraFootprint } from "./lib/CameraCalculator";
 import { ExportManager } from "./lib/ExportManager";
 import { generateBuildingInspectionWaypoints, generateFacadeWaypoints } from "./lib/FacadePlanner";
 import { generateTerrainGrid, summarizeWaypoints } from "./lib/GridGenerator";
+import { analyzeTerrainCoverage } from "./lib/TerrainCoverage";
 import { dronePresets } from "./presets/drones";
 import type { BuildingParameters, BuildingSelection, Coordinate, MapViewport, MissionMode, MissionPlan, TerrainParameters, Waypoint } from "./types/mission";
 
@@ -36,6 +39,20 @@ const initialBuilding: BuildingParameters = {
 
 const baseSidebarWidth = 300;
 const baseWorkspaceHeight = 743;
+const maxVisibleWaypointRows = 500;
+const emptyTerrainCoverage = {
+  cells: [],
+  summary: {
+    totalAreaM2: 0,
+    coveredAreaM2: 0,
+    sufficientAreaM2: 0,
+    insufficientAreaM2: 0,
+    coveredPercent: 0,
+    sufficientPercent: 0,
+    averageHits: 0,
+    cellCount: 0,
+  },
+};
 
 function getFootprintCenter(footprint: Coordinate[]): Coordinate | null {
   if (footprint.length === 0) return null;
@@ -77,6 +94,7 @@ export default function App() {
   const [selectedBuildingFootprint, setSelectedBuildingFootprint] = useState<Coordinate[]>([]);
   const [selectedBuildingHeight, setSelectedBuildingHeight] = useState(22);
   const [buildingDetailOpen, setBuildingDetailOpen] = useState(false);
+  const [terrainDetailOpen, setTerrainDetailOpen] = useState(false);
   const [buildingSelectionMessage, setBuildingSelectionMessage] = useState("Selecciona un edificio en 3D");
   const [terrain, setTerrain] = useState<TerrainParameters>(initialTerrain);
   const [building, setBuilding] = useState<BuildingParameters>(initialBuilding);
@@ -85,6 +103,8 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState("");
   const [searchTarget, setSearchTarget] = useState<Coordinate | null>(null);
   const [searchStatus, setSearchStatus] = useState("");
+  const [missionStatus, setMissionStatus] = useState("");
+  const [runtimeError, setRuntimeError] = useState("");
 
   const selectedCamera = dronePresets.find((camera) => camera.id === selectedCameraId) ?? dronePresets[0];
   const cameraCalculation = useMemo(
@@ -92,11 +112,34 @@ export default function App() {
     [selectedCamera, terrain.altitude, terrain.frontOverlap, terrain.sideOverlap],
   );
   const summary = useMemo(() => summarizeWaypoints(waypoints, terrain.speed), [terrain.speed, waypoints]);
+  const terrainCoverage = useMemo(() => analyzeTerrainCoverage(polygon, waypoints, cameraCalculation), [cameraCalculation, polygon, waypoints]);
+  const activeTerrainCoverage = mode === "terrain" ? terrainCoverage : emptyTerrainCoverage;
   const altitudeLabel =
     mode === "building"
       ? `${Math.min(building.minAltitude, building.maxAltitude)}-${Math.max(building.minAltitude, building.maxAltitude)} m`
       : `${terrain.altitude} m`;
   const overlapLabel = mode === "building" ? "Fachada" : `${terrain.frontOverlap}% / ${terrain.sideOverlap}%`;
+  const visibleWaypointRows = waypoints.slice(0, maxVisibleWaypointRows);
+
+  useEffect(() => {
+    function catchRuntimeError(event: ErrorEvent) {
+      setRuntimeError(event.message || "Error inesperado en la aplicacion");
+      event.preventDefault();
+    }
+
+    function catchUnhandledRejection(event: PromiseRejectionEvent) {
+      setRuntimeError(String(event.reason instanceof Error ? event.reason.message : event.reason));
+      event.preventDefault();
+    }
+
+    window.addEventListener("error", catchRuntimeError);
+    window.addEventListener("unhandledrejection", catchUnhandledRejection);
+
+    return () => {
+      window.removeEventListener("error", catchRuntimeError);
+      window.removeEventListener("unhandledrejection", catchUnhandledRejection);
+    };
+  }, []);
 
   function generateMission() {
     if (mode === "terrain") setWaypoints(generateTerrainGrid(polygon, terrain));
@@ -118,11 +161,58 @@ export default function App() {
     return generateFacadeWaypoints(facadeLine, nextBuilding, terrain.speed);
   }, [facadeLine, selectedBuildingFootprint, selectedBuildingHeight, terrain.speed]);
 
+  const previewTerrainMissionWithParams = useCallback((nextTerrain: TerrainParameters) => {
+    const nextCameraCalculation = calculateCameraFootprint(selectedCamera, nextTerrain.altitude, nextTerrain.frontOverlap, nextTerrain.sideOverlap);
+    const nextWaypoints = generateTerrainGrid(polygon, nextTerrain);
+
+    return {
+      waypoints: nextWaypoints,
+      coverage: analyzeTerrainCoverage(polygon, nextWaypoints, nextCameraCalculation),
+    };
+  }, [polygon, selectedCamera]);
+
   function saveBuildingDetail(nextBuilding: BuildingParameters) {
+    setRuntimeError("");
+    setMissionStatus("Generando mision de edificio...");
     setBuilding(nextBuilding);
     setMode("building");
-    setWaypoints(previewBuildingMissionWithParams(nextBuilding));
     setBuildingDetailOpen(false);
+    setWaypoints([]);
+
+    window.setTimeout(() => {
+      try {
+        const nextWaypoints = previewBuildingMissionWithParams(nextBuilding);
+        setWaypoints(nextWaypoints);
+        setMissionStatus(`${nextWaypoints.length} waypoints generados`);
+      } catch (error) {
+        console.error("No se pudo generar la mision del edificio", error);
+        setMissionStatus("No se pudo generar la mision con esos parametros");
+        setRuntimeError(error instanceof Error ? error.message : "Error generando la mision");
+        setWaypoints([]);
+      }
+    }, 0);
+  }
+
+  function saveTerrainDetail(nextTerrain: TerrainParameters) {
+    setRuntimeError("");
+    setMissionStatus("Generando mision de terreno...");
+    setTerrain(nextTerrain);
+    setMode("terrain");
+    setTerrainDetailOpen(false);
+    setWaypoints([]);
+
+    window.setTimeout(() => {
+      try {
+        const nextWaypoints = generateTerrainGrid(polygon, nextTerrain);
+        setWaypoints(nextWaypoints);
+        setMissionStatus(`${nextWaypoints.length} waypoints generados`);
+      } catch (error) {
+        console.error("No se pudo generar la mision de terreno", error);
+        setMissionStatus("No se pudo generar la mision con esos parametros");
+        setRuntimeError(error instanceof Error ? error.message : "Error generando la mision");
+        setWaypoints([]);
+      }
+    }, 0);
   }
 
   const updateMapViewport = useCallback((viewport: MapViewport) => {
@@ -132,6 +222,7 @@ export default function App() {
 
   const updatePolygonDrawing = useCallback((nextPolygon: Coordinate[]) => {
     setPolygon(nextPolygon);
+    setTerrainDetailOpen(false);
     setWaypoints([]);
   }, []);
 
@@ -139,6 +230,7 @@ export default function App() {
     setFacadeLine(nextLine);
     setSelectedBuildingFootprint([]);
     setSelectedBuildingHeight(22);
+    setTerrainDetailOpen(false);
     setBuildingDetailOpen(false);
     setWaypoints([]);
   }, []);
@@ -225,6 +317,7 @@ export default function App() {
       building,
       camera: selectedCamera,
       cameraCalculation,
+      terrainCoverage: activeTerrainCoverage,
       waypoints,
       summary,
     };
@@ -290,7 +383,7 @@ export default function App() {
                 onChange={(event) => setSearchQuery(event.target.value)}
               />
               <button type="submit">Buscar</button>
-              <span>{searchStatus || "Fase 1: sin SDK, sin conexion al dron"}</span>
+              <span>{runtimeError || missionStatus || searchStatus || "Fase 1: sin SDK, sin conexion al dron"}</span>
             </form>
             <div className="map-view-toggle" aria-label="Vista de mapa">
               <button className={mapView === "2d" ? "active" : ""} type="button" onClick={() => changeMapView("2d")}>
@@ -320,24 +413,39 @@ export default function App() {
               <span>{buildingSelectionMessage}</span>
             </div>
           </header>
-          <MapEditor
-            mode={mode}
-            mapView={mapView}
-            polygon={polygon}
-            facadeLine={facadeLine}
-            selectedBuildingFootprint={selectedBuildingFootprint}
-            selectedBuildingHeight={selectedBuildingHeight}
-            waypoints={waypoints}
-            searchTarget={searchTarget}
-            viewport={mapViewport}
-            drawingEnabled={drawingEnabled}
-            buildingSelectionEnabled={buildingSelectionEnabled}
-            onPolygonChange={updatePolygonDrawing}
-            onFacadeLineChange={updateFacadeDrawing}
-            onSelectedBuildingChange={updateSelectedBuilding}
-            onBuildingSelectionMiss={markBuildingSelectionMiss}
-            onViewportChange={updateMapViewport}
-          />
+          <ErrorBoundary
+            resetKey={`${mapView}-${waypoints.length}-${selectedBuildingFootprint.length}`}
+            fallback={
+              <div className="map-error-panel">
+                <strong>No se pudo pintar la mision en el mapa</strong>
+                <span>La mision sigue en la tabla. Reduce densidad o vuelve a generar.</span>
+              </div>
+            }
+            onError={(error) => {
+              console.error("Error pintando mapa", error);
+              setRuntimeError(error.message);
+            }}
+          >
+            <MapEditor
+              mode={mode}
+              mapView={mapView}
+              polygon={polygon}
+              facadeLine={facadeLine}
+              selectedBuildingFootprint={selectedBuildingFootprint}
+              selectedBuildingHeight={selectedBuildingHeight}
+              waypoints={waypoints}
+              terrainCoverage={activeTerrainCoverage}
+              searchTarget={searchTarget}
+              viewport={mapViewport}
+              drawingEnabled={drawingEnabled}
+              buildingSelectionEnabled={buildingSelectionEnabled}
+              onPolygonChange={updatePolygonDrawing}
+              onFacadeLineChange={updateFacadeDrawing}
+              onSelectedBuildingChange={updateSelectedBuilding}
+              onBuildingSelectionMiss={markBuildingSelectionMiss}
+              onViewportChange={updateMapViewport}
+            />
+          </ErrorBoundary>
           <MissionSummary
             summary={summary}
             cameraCalculation={cameraCalculation}
@@ -364,29 +472,64 @@ export default function App() {
             setFacadeLine([]);
             setSelectedBuildingFootprint([]);
             setSelectedBuildingHeight(22);
+            setTerrainDetailOpen(false);
             setBuildingDetailOpen(false);
             setBuildingSelectionMessage("Selecciona un edificio en 3D");
             setWaypoints([]);
           }}
+          canOpenTerrainDetail={polygon.length >= 3}
+          onOpenTerrainDetail={() => setTerrainDetailOpen(true)}
           canOpenBuildingDetail={selectedBuildingFootprint.length >= 3}
           onOpenBuildingDetail={() => setBuildingDetailOpen(true)}
           onExport={exportMission}
         />
       </section>
-      <BuildingDetailModal
-        open={buildingDetailOpen}
-        footprint={selectedBuildingFootprint}
-        buildingHeight={selectedBuildingHeight}
-        building={building}
-        cameraPreset={selectedCamera}
-        onPreviewMission={previewBuildingMissionWithParams}
-        onSave={saveBuildingDetail}
-        onClose={() => setBuildingDetailOpen(false)}
-      />
+      <ErrorBoundary
+        resetKey={buildingDetailOpen}
+        onError={(error) => {
+          console.error("Error en editor fino de edificio", error);
+          setBuildingDetailOpen(false);
+        }}
+      >
+        <BuildingDetailModal
+          open={buildingDetailOpen}
+          footprint={selectedBuildingFootprint}
+          buildingHeight={selectedBuildingHeight}
+          building={building}
+          cameraPreset={selectedCamera}
+          onPreviewMission={previewBuildingMissionWithParams}
+          onSave={saveBuildingDetail}
+          onClose={() => setBuildingDetailOpen(false)}
+        />
+      </ErrorBoundary>
+      <ErrorBoundary
+        resetKey={terrainDetailOpen}
+        onError={(error) => {
+          console.error("Error en editor fino de terreno", error);
+          setTerrainDetailOpen(false);
+        }}
+      >
+        <TerrainDetailModal
+          open={terrainDetailOpen}
+          polygon={polygon}
+          terrain={terrain}
+          cameraPreset={selectedCamera}
+          cameraCalculation={cameraCalculation}
+          onPreviewMission={previewTerrainMissionWithParams}
+          onSave={saveTerrainDetail}
+          onClose={() => setTerrainDetailOpen(false)}
+        />
+      </ErrorBoundary>
       <section className="waypoint-table">
         <div className="table-header">
           <h2>Waypoints</h2>
-          <span>{waypoints.length === 0 ? "Dibuja un poligono en el mapa y genera la mision." : `${waypoints.length} puntos generados`}</span>
+          <span>
+            {waypoints.length === 0
+              ? "Dibuja un poligono en el mapa y genera la mision."
+              : waypoints.length > visibleWaypointRows.length
+                ? `${visibleWaypointRows.length} de ${waypoints.length} puntos visibles`
+                : `${waypoints.length} puntos generados`}
+          </span>
         </div>
         <div className="table-scroll">
           <table>
@@ -404,7 +547,7 @@ export default function App() {
               </tr>
             </thead>
             <tbody>
-              {waypoints.map((waypoint) => (
+              {visibleWaypointRows.map((waypoint) => (
                 <tr key={waypoint.id}>
                   <td>{waypoint.id}</td>
                   <td>{waypoint.latitude.toFixed(7)}</td>
