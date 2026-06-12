@@ -351,8 +351,104 @@ p {
   font-weight: 750;
 }
 
+.select-label {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 750;
+}
+
 .field-grid input {
   margin-top: 5px;
+}
+
+.capture-panel {
+  display: grid;
+  gap: 10px;
+}
+
+.sensor-list {
+  display: grid;
+  gap: 7px;
+}
+
+.sensor-toggle {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #ffffff;
+  padding: 8px;
+}
+
+.sensor-toggle input {
+  width: 16px;
+  height: 16px;
+  margin: 3px 0 0;
+}
+
+.sensor-toggle strong,
+.sensor-toggle em {
+  display: block;
+}
+
+.sensor-toggle strong {
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.sensor-toggle em {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 750;
+  text-transform: uppercase;
+}
+
+.workflow-card {
+  border-left: 4px solid var(--blue);
+  background: #f3f7fb;
+  padding: 9px 10px;
+}
+
+.workflow-card span {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.workflow-card strong {
+  display: block;
+  margin-top: 3px;
+  font-size: 14px;
+}
+
+.workflow-card p {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.format-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.format-chips span {
+  border: 1px solid rgba(27, 127, 121, 0.24);
+  border-radius: 999px;
+  background: #ffffff;
+  color: var(--accent-dark);
+  padding: 4px 7px;
+  font-size: 11px;
+  font-weight: 800;
 }
 
 .actions {

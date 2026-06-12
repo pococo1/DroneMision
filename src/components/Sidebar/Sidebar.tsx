@@ -1,14 +1,17 @@
-import type { BuildingParameters, CameraPreset, MissionMode, TerrainParameters } from "../../types/mission";
+import type { BuildingParameters, CameraPreset, CaptureSensorPreset, CaptureStrategy, MissionMode, TerrainParameters } from "../../types/mission";
 
 type SidebarProps = {
   mode: MissionMode;
   terrain: TerrainParameters;
   building: BuildingParameters;
   cameras: CameraPreset[];
+  captureSensors: CaptureSensorPreset[];
+  captureStrategy: CaptureStrategy;
   selectedCameraId: string;
   onModeChange: (mode: MissionMode) => void;
   onTerrainChange: (terrain: TerrainParameters) => void;
   onBuildingChange: (building: BuildingParameters) => void;
+  onCaptureStrategyChange: (strategy: CaptureStrategy) => void;
   onCameraChange: (cameraId: string) => void;
   onGenerate: () => void;
   onUndoDrawingPoint: () => void;
@@ -30,10 +33,13 @@ export function Sidebar({
   terrain,
   building,
   cameras,
+  captureSensors,
+  captureStrategy,
   selectedCameraId,
   onModeChange,
   onTerrainChange,
   onBuildingChange,
+  onCaptureStrategyChange,
   onCameraChange,
   onGenerate,
   onUndoDrawingPoint,
@@ -50,6 +56,31 @@ export function Sidebar({
   function updateBuilding(field: keyof BuildingParameters, value: number) {
     onBuildingChange({ ...building, [field]: value });
   }
+
+  function updatePrimaryAerialSensor(sensorId: string) {
+    const enabledSensorIds = captureStrategy.enabledSensorIds.includes(sensorId)
+      ? captureStrategy.enabledSensorIds
+      : [...captureStrategy.enabledSensorIds, sensorId];
+
+    onCaptureStrategyChange({
+      ...captureStrategy,
+      primaryAerialSensorId: sensorId,
+      enabledSensorIds,
+    });
+  }
+
+  function toggleCaptureSensor(sensorId: string, enabled: boolean) {
+    const enabledSensorIds = enabled
+      ? Array.from(new Set([...captureStrategy.enabledSensorIds, sensorId]))
+      : captureStrategy.enabledSensorIds.filter((id) => id !== sensorId);
+
+    onCaptureStrategyChange({
+      ...captureStrategy,
+      enabledSensorIds,
+    });
+  }
+
+  const aerialSensors = captureSensors.filter((sensor) => sensor.domain === "aerial" && sensor.media.includes("video360"));
 
   return (
     <aside className="sidebar">
@@ -79,6 +110,48 @@ export function Sidebar({
             </option>
           ))}
         </select>
+      </section>
+
+      <section className="panel capture-panel">
+        <div className="panel-title">
+          <span>Gaussian Splatting</span>
+          <strong>Fusion multisensor</strong>
+        </div>
+        <label className="select-label">
+          Plataforma aerea 360
+          <select value={captureStrategy.primaryAerialSensorId} onChange={(event) => updatePrimaryAerialSensor(event.target.value)}>
+            {aerialSensors.map((sensor) => (
+              <option key={sensor.id} value={sensor.id}>
+                {sensor.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="sensor-list">
+          {captureSensors.map((sensor) => (
+            <label className="sensor-toggle" key={sensor.id}>
+              <input
+                type="checkbox"
+                checked={captureStrategy.enabledSensorIds.includes(sensor.id)}
+                onChange={(event) => toggleCaptureSensor(sensor.id, event.target.checked)}
+              />
+              <span>
+                <strong>{sensor.name}</strong>
+                <em>{sensor.media.join(" + ")} - {sensor.available}</em>
+              </span>
+            </label>
+          ))}
+        </div>
+        <div className="workflow-card">
+          <span>Referencia</span>
+          <strong>{captureStrategy.georeferencing.primaryReference}</strong>
+          <p>{captureStrategy.georeferencing.correctionMode}</p>
+        </div>
+        <div className="format-chips">
+          {captureStrategy.exportFormats.map((format) => (
+            <span key={format}>{format}</span>
+          ))}
+        </div>
       </section>
 
       {mode === "terrain" && <section className="panel">

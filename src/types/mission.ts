@@ -2,6 +2,34 @@ export type MissionMode = "terrain" | "building" | "manual";
 
 export type WaypointAction = "photo" | "interval" | "wait" | "none";
 
+export type SensorDomain = "aerial" | "ground" | "georeference";
+
+export type CaptureMedium = "video360" | "photo" | "slam-point-cloud" | "gnss-rtk";
+
+export type CaptureSensorPreset = {
+  id: string;
+  name: string;
+  domain: SensorDomain;
+  media: CaptureMedium[];
+  available: "owned" | "pending" | "future";
+  role: string;
+};
+
+export type CaptureStrategy = {
+  primaryAerialSensorId: string;
+  enabledSensorIds: string[];
+  philosophy: string;
+  exteriorWorkflow: string[];
+  interiorWorkflow: string[];
+  fusionWorkflow: string[];
+  georeferencing: {
+    primaryReference: string;
+    correctionMode: string;
+    futureBaseReady: boolean;
+  };
+  exportFormats: string[];
+};
+
 export type Coordinate = {
   latitude: number;
   longitude: number;
@@ -93,6 +121,7 @@ export type MissionPlan = {
   building: BuildingParameters;
   camera: CameraPreset;
   cameraCalculation: CameraCalculation;
+  captureStrategy: CaptureStrategy;
   waypoints: Waypoint[];
   summary: MissionSummaryStats;
 };

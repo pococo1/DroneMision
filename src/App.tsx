@@ -8,7 +8,8 @@ import { ExportManager } from "./lib/ExportManager";
 import { generateBuildingInspectionWaypoints, generateFacadeWaypoints } from "./lib/FacadePlanner";
 import { generateTerrainGrid, summarizeWaypoints } from "./lib/GridGenerator";
 import { dronePresets } from "./presets/drones";
-import type { BuildingParameters, BuildingSelection, Coordinate, MapViewport, MissionMode, MissionPlan, TerrainParameters, Waypoint } from "./types/mission";
+import { captureSensors, defaultCaptureStrategy } from "./presets/sensors";
+import type { BuildingParameters, BuildingSelection, CaptureStrategy, Coordinate, MapViewport, MissionMode, MissionPlan, TerrainParameters, Waypoint } from "./types/mission";
 
 const initialTerrain: TerrainParameters = {
   altitude: 80,
@@ -80,6 +81,7 @@ export default function App() {
   const [buildingSelectionMessage, setBuildingSelectionMessage] = useState("Selecciona un edificio en 3D");
   const [terrain, setTerrain] = useState<TerrainParameters>(initialTerrain);
   const [building, setBuilding] = useState<BuildingParameters>(initialBuilding);
+  const [captureStrategy, setCaptureStrategy] = useState<CaptureStrategy>(defaultCaptureStrategy);
   const [selectedCameraId, setSelectedCameraId] = useState(dronePresets[0].id);
   const [waypoints, setWaypoints] = useState<Waypoint[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -213,7 +215,7 @@ export default function App() {
   function buildPlan(): MissionPlan {
     return {
       id: "mission-draft",
-      name: "mision-fotogrametrica-fase-1",
+      name: "drone-mision-3dgs-capture-plan",
       mode,
       createdAt: new Date().toISOString(),
       polygon,
@@ -225,6 +227,7 @@ export default function App() {
       building,
       camera: selectedCamera,
       cameraCalculation,
+      captureStrategy,
       waypoints,
       summary,
     };
@@ -279,8 +282,8 @@ export default function App() {
         <div className="map-panel">
           <header className="topbar">
             <div>
-              <p>DJI Photogrammetry Planner</p>
-              <h1>Planificador visual de vuelos</h1>
+              <p>DroneMision 3DGS Planner</p>
+              <h1>Captura multisensor para Gaussian Splatting</h1>
             </div>
             <form className="location-search" onSubmit={searchLocation}>
               <input
@@ -290,7 +293,7 @@ export default function App() {
                 onChange={(event) => setSearchQuery(event.target.value)}
               />
               <button type="submit">Buscar</button>
-              <span>{searchStatus || "Fase 1: sin SDK, sin conexion al dron"}</span>
+              <span>{searchStatus || "Avata 360 como plataforma aerea principal"}</span>
             </form>
             <div className="map-view-toggle" aria-label="Vista de mapa">
               <button className={mapView === "2d" ? "active" : ""} type="button" onClick={() => changeMapView("2d")}>
@@ -351,10 +354,13 @@ export default function App() {
           terrain={terrain}
           building={building}
           cameras={dronePresets}
+          captureSensors={captureSensors}
+          captureStrategy={captureStrategy}
           selectedCameraId={selectedCameraId}
           onModeChange={setMode}
           onTerrainChange={setTerrain}
           onBuildingChange={setBuilding}
+          onCaptureStrategyChange={setCaptureStrategy}
           onCameraChange={setSelectedCameraId}
           onGenerate={generateMission}
           onUndoDrawingPoint={undoDrawingPoint}

@@ -2,6 +2,15 @@ import type { CameraPreset } from "../types/mission";
 
 export const dronePresets: CameraPreset[] = [
   {
+    id: "canon-eos-m200",
+    name: "Canon EOS M200",
+    sensorWidthMm: 22.3,
+    sensorHeightMm: 14.9,
+    focalLengthMm: 15,
+    imageWidthPx: 6000,
+    imageHeightPx: 4000,
+  },
+  {
     id: "dji-flip",
     name: "DJI Flip",
     sensorWidthMm: 6.4,
